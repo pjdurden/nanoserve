@@ -81,7 +81,8 @@ def test_each_sweep_prints_under_its_path(script, tmp_path, capsys):
     assert lines[4] == ""
     assert lines[5] == f"{second}:"
     assert lines[6:9] == _table(script, capsys, [_row(script, "2 rps", LOST)])
-    assert len(lines) == 9
+    # Day 87: the tables end there, and the join of the two starts after a blank line.
+    assert lines[9:11] == ["", "itl_p50_speedup, joined by load:"]
 
 
 def test_the_tables_come_in_the_order_the_paths_did(script, tmp_path):

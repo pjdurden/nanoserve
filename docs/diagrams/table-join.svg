@@ -1,0 +1,51 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 1200 520" font-family="Inter, Segoe UI, system-ui, sans-serif">
+  <rect width="1200" height="520" fill="#ffffff"/>
+  <text x="50" y="46" font-size="24" font-weight="700" fill="#1e1b4b">Five tables, one question: did 2 rps move?</text>
+  <text x="50" y="72" font-size="14.5" fill="#64748b">--table printed a booking's sweeps one under another, and nothing compared them.</text>
+  <text x="50" y="92" font-size="14.5" fill="#64748b">Now the last block joins their rows by load, one speedup column per sweep.</text>
+
+  <text x="50" y="132" font-size="13.5" font-weight="700" fill="#334155">before: line the rows up by eye</text>
+  <rect x="50" y="144" width="530" height="146" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+  <g font-size="11" font-family="ui-monospace, monospace">
+    <text x="70" y="172" fill="#1e1b4b">d74.csv:</text>
+    <text x="70" y="190" fill="#475569">    2 rps  ...  1.10x  ...  clean</text>
+    <text x="70" y="214" fill="#1e1b4b">d79.csv:</text>
+    <text x="70" y="232" fill="#475569">    2 rps  ...  1.50x  ...  clean</text>
+  </g>
+  <g font-size="12.5" fill="#b91c1c">
+    <text x="70" y="262">the two numbers that answer the question sit</text>
+    <text x="70" y="280">a table apart, and with five sweeps, a screen apart</text>
+  </g>
+
+  <text x="50" y="330" font-size="13.5" font-weight="700" fill="#334155">three rules for a cell</text>
+  <rect x="50" y="342" width="530" height="132" rx="10" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5"/>
+  <g font-size="12.5" fill="#1e1b4b">
+    <text x="70" y="370" font-weight="700">a gap is -, never 0.00x</text>
+    <text x="70" y="388">a sweep that did not run a load has no number</text>
+    <text x="70" y="414" font-weight="700">rerun and ? print the mark, not the number</text>
+    <text x="70" y="432">a comparison table is where they would pass for one</text>
+    <text x="70" y="458" font-weight="700">loads in first-seen order: "16 rps" &lt; "2 rps" as text</text>
+  </g>
+
+  <text x="620" y="132" font-size="13.5" font-weight="700" fill="#334155">after the last table</text>
+  <rect x="620" y="144" width="530" height="330" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <g font-size="11.5" font-family="ui-monospace, monospace">
+    <text x="640" y="174" fill="#1e1b4b">itl_p50_speedup, joined by load:</text>
+    <text x="640" y="196" fill="#475569">      load  sweep 1  sweep 2</text>
+    <text x="640" y="212" fill="#94a3b8">----------------------------</text>
+    <text x="640" y="230" fill="#334155">     1 rps    1.25x        -</text>
+    <text x="640" y="248" fill="#15803d">     2 rps    1.10x    1.50x</text>
+    <text x="640" y="266" fill="#334155">     4 rps        -    0.90x</text>
+    <text x="640" y="284" fill="#b91c1c">     8 rps    rerun        ?</text>
+    <text x="640" y="310" fill="#475569">sweep 1: d74.csv</text>
+    <text x="640" y="328" fill="#475569">sweep 2: d79.csv</text>
+  </g>
+  <rect x="640" y="346" width="490" height="116" rx="6" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+  <g font-size="12.5" fill="#166534">
+    <text x="654" y="372" font-weight="700">one row reads across the booking</text>
+    <text x="654" y="392">paths go under the block: two days both write</text>
+    <text x="654" y="410">sweep.csv, so a basename is not a heading</text>
+    <text x="654" y="434" font-weight="700">a load twice in one sweep: refused, nothing printed</text>
+    <text x="654" y="452">the cell has room for one row</text>
+  </g>
+</svg>

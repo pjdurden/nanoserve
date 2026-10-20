@@ -755,6 +755,56 @@ def read_sweeps(paths: list[Path]) -> list[tuple[Path, list[dict]]]:
     return sweeps
 
 
+def join_by_load(sweeps) -> list[tuple[str, list[dict | None]]]:
+    """Every sweep's rows lined up by `load`, one cell per sweep. Day 87.
+
+    Loads come in the order they first appear, walking the sweeps in the order given.
+    Not sorted: `load` is a label, and `"16 rps"` sorts before `"2 rps"` as a string,
+    so a sorted join would put the sweep's own order out of order. A sweep that did
+    not run a load has `None` in that cell, which `print_join` prints as a gap.
+
+    A load twice in one sweep is a `ValueError` naming the path and the load. The
+    cell has room for one row, and keeping either one would hide the other.
+    """
+    loads: dict[str, list[dict | None]] = {}
+    for i, (path, rows) in enumerate(sweeps):
+        seen = set()
+        for r in rows:
+            if r["load"] in seen:
+                raise ValueError(f"{path}: load {r['load']!r} appears twice, so it "
+                                 "has no one row to join")
+            seen.add(r["load"])
+            loads.setdefault(r["load"], [None] * len(sweeps))[i] = r
+    return list(loads.items())
+
+
+def _join_cell(row: dict | None) -> str:
+    """`-` for a gap, the mark for a row that is not a result, else its speedup."""
+    if row is None:
+        return "-"
+    mark = row_mark(row)
+    return mark if mark in ("rerun", "?") else f"{row['itl_p50_speedup']:.2f}x"
+
+
+def print_join(sweeps, joined) -> None:
+    """The block under a booking's tables: each sweep's ITL p50 speedup, by load. Day 87.
+
+    The columns are `sweep 1`, `sweep 2`, ... in the order given, and the paths are
+    listed under the block: a path is too wide for a heading, and two sweeps from two
+    days are both called `sweep.csv`. A `rerun` or `?` cell prints its mark, because
+    Day 84 already decided those numbers are not a comparison, and a comparison
+    table is exactly where they would pass for one. `lost` prints its number.
+    """
+    print("itl_p50_speedup, joined by load:")
+    header = f"{'load':>10}" + "".join(f" {f'sweep {i}':>8}" for i in range(1, len(sweeps) + 1))
+    print(header)
+    print("-" * len(header))
+    for load, cells in joined:
+        print(f"{load:>10}" + "".join(f" {_join_cell(c):>8}" for c in cells))
+    for i, (path, _) in enumerate(sweeps, start=1):
+        print(f"sweep {i}: {path}")
+
+
 def reprint_sweeps(paths: list[Path], strict: bool = False) -> dict[Path, list[str]]:
     """`--table`: finished sweeps' tables from their files, with nothing booted.
 
@@ -772,11 +822,21 @@ def reprint_sweeps(paths: list[Path], strict: bool = False) -> dict[Path, list[s
     names each offending path with its own loads. `lost` is a result and does not trip
     it, in one file or in five.
 
+    Day 87: with more than one sweep, the last block joins them by `load` and puts
+    each sweep's `itl_p50_speedup` in its own column (`join_by_load`, `print_join`).
+    It prints before `strict` decides, so a failing booking still shows its join.
+
     Returns each sweep's `row_mark` list, keyed by path, in the order given, so a
     notebook that opens a booking's worth of files does not re-derive the marks.
     """
     sweeps = read_sweeps(paths)
     named = len(sweeps) > 1
+    # Day 87: joined before any table prints, so a load twice in one sweep is a
+    # refusal with nothing on stdout, like every other refusal `read_sweeps` makes.
+    try:
+        joined = join_by_load(sweeps) if named else None
+    except ValueError as exc:
+        raise SystemExit(f"--table: {exc}") from None
     marks: dict[Path, list[str]] = {}
     bad: list[str] = []
     for i, (path, rows) in enumerate(sweeps):
@@ -789,6 +849,9 @@ def reprint_sweeps(paths: list[Path], strict: bool = False) -> dict[Path, list[s
         loads = [r["load"] for r, m in zip(rows, marks[path]) if m in ("rerun", "?")]
         if loads:
             bad.append(f"{path}: {', '.join(loads)}" if named else ", ".join(loads))
+    if named:
+        print()
+        print_join(sweeps, joined)
     if strict and bad:
         raise SystemExit(f"--strict: not results (rerun or ?): {'; '.join(bad)}")
     return marks
