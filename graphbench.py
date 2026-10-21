@@ -72,7 +72,12 @@ Day 86 takes more than one CSV, which is what a card booking leaves behind:
         --table day-74.csv day-77.csv day-79.csv --strict
 
 prints each sweep's table under its path and fails once if any row of any of them is a
-rerun, instead of one command and one exit code per file.
+rerun, instead of one command and one exit code per file. Day 87 ends that with the
+sweeps joined by load, one `itl_p50_speedup` column per sweep, and Day 88's `--join`
+picks the column instead (`itl_p99_speedup`, or `split_itl_p50_speedup` when every
+sweep was a split boot):
+
+        --table day-74.csv day-77.csv day-79.csv --join itl_p99_speedup
 
 On CPU this script will still run and it will not report a speedup worth reading: the
 recorder is `eager_recorder`, a stand-in with a capture's semantics and none of its
@@ -778,16 +783,40 @@ def join_by_load(sweeps) -> list[tuple[str, list[dict | None]]]:
     return list(loads.items())
 
 
-def _join_cell(row: dict | None) -> str:
+#: Day 88: the columns `--join` may put in the block, the default first. Three ratios,
+#: one per question a booking asks: the median, the tail, and the split read over the
+#: graphed arm. A latency in ms is left out on purpose: across cards and days it moves
+#: with the card, and the ratio is the number that was measured against its own control.
+JOIN_COLUMNS = ("itl_p50_speedup", "itl_p99_speedup", "split_itl_p50_speedup")
+
+
+def check_join_column(sweeps, column: str) -> None:
+    """Refuse a join column some sweep does not have, naming that sweep. Day 88.
+
+    This is what keeps `split_itl_p50_speedup` to bookings where every sweep was a
+    split boot. A two-arm sweep has no such column, and printing `-` for it would say
+    "this sweep did not run this load", which is not why the cell is empty. Checked
+    on each sweep's first row, which `read_sweep` gives the file's header as keys.
+    """
+    lacking = [str(path) for path, rows in sweeps if column not in rows[0]]
+    if lacking:
+        raise ValueError(f"--join {column}: not a column of {', '.join(lacking)}, so "
+                         "the join would have a hole that is not a gap")
+
+
+def _join_cell(row: dict | None, column: str = JOIN_COLUMNS[0]) -> str:
     """`-` for a gap, the mark for a row that is not a result, else its speedup."""
     if row is None:
         return "-"
     mark = row_mark(row)
-    return mark if mark in ("rerun", "?") else f"{row['itl_p50_speedup']:.2f}x"
+    return mark if mark in ("rerun", "?") else f"{row[column]:.2f}x"
 
 
-def print_join(sweeps, joined) -> None:
+def print_join(sweeps, joined, column: str = JOIN_COLUMNS[0]) -> None:
     """The block under a booking's tables: each sweep's ITL p50 speedup, by load. Day 87.
+
+    Day 88: `column` is `--join`'s choice from `JOIN_COLUMNS`, and the heading names
+    it, so a p50 block and a p99 block pasted next to each other say which is which.
 
     The columns are `sweep 1`, `sweep 2`, ... in the order given, and the paths are
     listed under the block: a path is too wide for a heading, and two sweeps from two
@@ -795,17 +824,19 @@ def print_join(sweeps, joined) -> None:
     Day 84 already decided those numbers are not a comparison, and a comparison
     table is exactly where they would pass for one. `lost` prints its number.
     """
-    print("itl_p50_speedup, joined by load:")
+    print(f"{column}, joined by load:")
     header = f"{'load':>10}" + "".join(f" {f'sweep {i}':>8}" for i in range(1, len(sweeps) + 1))
     print(header)
     print("-" * len(header))
     for load, cells in joined:
-        print(f"{load:>10}" + "".join(f" {_join_cell(c):>8}" for c in cells))
+        print(f"{load:>10}" + "".join(f" {_join_cell(c, column):>8}" for c in cells))
     for i, (path, _) in enumerate(sweeps, start=1):
         print(f"sweep {i}: {path}")
 
 
-def reprint_sweeps(paths: list[Path], strict: bool = False) -> dict[Path, list[str]]:
+def reprint_sweeps(
+    paths: list[Path], strict: bool = False, join: str | None = None
+) -> dict[Path, list[str]]:
     """`--table`: finished sweeps' tables from their files, with nothing booted.
 
     Day 83 reprinted one. A card booking produces several, one per day or per card,
@@ -826,14 +857,27 @@ def reprint_sweeps(paths: list[Path], strict: bool = False) -> dict[Path, list[s
     each sweep's `itl_p50_speedup` in its own column (`join_by_load`, `print_join`).
     It prints before `strict` decides, so a failing booking still shows its join.
 
+    Day 88: `join` picks that column from `JOIN_COLUMNS` (`None` is the Day 87 one).
+    Naming it with one sweep is refused, because there is no block for it to change,
+    and a column some sweep lacks is refused (`check_join_column`). Both before any
+    table prints, like the duplicate load.
+
     Returns each sweep's `row_mark` list, keyed by path, in the order given, so a
     notebook that opens a booking's worth of files does not re-derive the marks.
     """
     sweeps = read_sweeps(paths)
     named = len(sweeps) > 1
+    if join is not None and not named:
+        raise SystemExit(f"--join {join}: one sweep prints no join, so there is no "
+                         "column to choose; give --table two CSVs or more")
+    column = join or JOIN_COLUMNS[0]
+    if column not in JOIN_COLUMNS:
+        raise SystemExit(f"--join {column}: not one of {', '.join(JOIN_COLUMNS)}")
     # Day 87: joined before any table prints, so a load twice in one sweep is a
     # refusal with nothing on stdout, like every other refusal `read_sweeps` makes.
     try:
+        if named:
+            check_join_column(sweeps, column)
         joined = join_by_load(sweeps) if named else None
     except ValueError as exc:
         raise SystemExit(f"--table: {exc}") from None
@@ -851,7 +895,7 @@ def reprint_sweeps(paths: list[Path], strict: bool = False) -> dict[Path, list[s
             bad.append(f"{path}: {', '.join(loads)}" if named else ", ".join(loads))
     if named:
         print()
-        print_join(sweeps, joined)
+        print_join(sweeps, joined, column)
     if strict and bad:
         raise SystemExit(f"--strict: not results (rerun or ?): {'; '.join(bad)}")
     return marks
@@ -888,6 +932,13 @@ def make_parser() -> argparse.ArgumentParser:
         action="store_true",
         help="with --table: exit 1 if any row of any sweep is a rerun or ?, after "
         "printing the tables",
+    )
+    target.add_argument(
+        "--join",
+        default=None,
+        choices=JOIN_COLUMNS,
+        help="with --table and two CSVs or more: the column the sweeps are joined on "
+        f"(default {JOIN_COLUMNS[0]})",
     )
     target.add_argument("--device", default="auto", help="auto | cuda | cpu")
     target.add_argument("--dtype", default="auto", help="auto | bfloat16 | float16 | float32")
@@ -950,8 +1001,11 @@ def main() -> None:
 
     if args.strict and args.table is None:
         parser.error("--strict checks the sweeps' marks, so it needs --table <csv> ...")
+    if args.join is not None and args.table is None:
+        parser.error("--join chooses the column of --table's join, so it needs "
+                     "--table <csv> <csv> ...")
     if args.table is not None:
-        reprint_sweeps(args.table, strict=args.strict)
+        reprint_sweeps(args.table, strict=args.strict, join=args.join)
         return
     if args.coverage:
         rows = run_coverage(args)
