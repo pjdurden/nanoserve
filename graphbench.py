@@ -79,6 +79,11 @@ sweep was a split boot):
 
         --table day-74.csv day-77.csv day-79.csv --join itl_p99_speedup
 
+Day 89's `--join` takes more than one column and prints one block per column, in the
+order given, under the sweep tables printed once:
+
+        --table day-74.csv day-77.csv day-79.csv --join itl_p50_speedup itl_p99_speedup
+
 On CPU this script will still run and it will not report a speedup worth reading: the
 recorder is `eager_recorder`, a stand-in with a capture's semantics and none of its
 speed, so the "recorded" arm is a forward plus a copy. `--allow-cpu` is there for
@@ -834,8 +839,32 @@ def print_join(sweeps, joined, column: str = JOIN_COLUMNS[0]) -> None:
         print(f"sweep {i}: {path}")
 
 
+def join_columns(join: str | list[str] | None) -> list[str]:
+    """`--join`'s names as the list of columns to print, in order. Day 89.
+
+    `None` is Day 87's one block, and a bare string is Day 88's one column, so a
+    notebook that called `reprint_sweeps(join="itl_p99_speedup")` is unchanged.
+
+    Every name is checked against `JOIN_COLUMNS`, and a name given twice is refused,
+    like a path given twice: its block would print twice under one heading and say
+    nothing the first one did not. Both refusals are `SystemExit` sentences, raised
+    before any file is printed.
+    """
+    if join is None:
+        return [JOIN_COLUMNS[0]]
+    names = [join] if isinstance(join, str) else list(join)
+    seen: set[str] = set()
+    for name in names:
+        if name not in JOIN_COLUMNS:
+            raise SystemExit(f"--join {name}: not one of {', '.join(JOIN_COLUMNS)}")
+        if name in seen:
+            raise SystemExit(f"--join: {name} given twice; each column prints once")
+        seen.add(name)
+    return names
+
+
 def reprint_sweeps(
-    paths: list[Path], strict: bool = False, join: str | None = None
+    paths: list[Path], strict: bool = False, join: str | list[str] | None = None
 ) -> dict[Path, list[str]]:
     """`--table`: finished sweeps' tables from their files, with nothing booted.
 
@@ -862,22 +891,27 @@ def reprint_sweeps(
     and a column some sweep lacks is refused (`check_join_column`). Both before any
     table prints, like the duplicate load.
 
+    Day 89: `join` may be a list (`join_columns`), and each column gets its own block,
+    in the order given, with a blank line between blocks. The sweep tables still print
+    once, above them all. Every column is checked against every sweep before the
+    first table prints, so a third column one sweep lacks is a refusal with nothing on
+    stdout, not two blocks and then a sentence.
+
     Returns each sweep's `row_mark` list, keyed by path, in the order given, so a
     notebook that opens a booking's worth of files does not re-derive the marks.
     """
     sweeps = read_sweeps(paths)
     named = len(sweeps) > 1
+    columns = join_columns(join)
     if join is not None and not named:
-        raise SystemExit(f"--join {join}: one sweep prints no join, so there is no "
-                         "column to choose; give --table two CSVs or more")
-    column = join or JOIN_COLUMNS[0]
-    if column not in JOIN_COLUMNS:
-        raise SystemExit(f"--join {column}: not one of {', '.join(JOIN_COLUMNS)}")
+        raise SystemExit(f"--join {' '.join(columns)}: one sweep prints no join, so "
+                         "there is no column to choose; give --table two CSVs or more")
     # Day 87: joined before any table prints, so a load twice in one sweep is a
     # refusal with nothing on stdout, like every other refusal `read_sweeps` makes.
     try:
         if named:
-            check_join_column(sweeps, column)
+            for column in columns:
+                check_join_column(sweeps, column)
         joined = join_by_load(sweeps) if named else None
     except ValueError as exc:
         raise SystemExit(f"--table: {exc}") from None
@@ -894,8 +928,9 @@ def reprint_sweeps(
         if loads:
             bad.append(f"{path}: {', '.join(loads)}" if named else ", ".join(loads))
     if named:
-        print()
-        print_join(sweeps, joined, column)
+        for column in columns:
+            print()
+            print_join(sweeps, joined, column)
     if strict and bad:
         raise SystemExit(f"--strict: not results (rerun or ?): {'; '.join(bad)}")
     return marks
@@ -936,9 +971,10 @@ def make_parser() -> argparse.ArgumentParser:
     target.add_argument(
         "--join",
         default=None,
+        nargs="+",
         choices=JOIN_COLUMNS,
-        help="with --table and two CSVs or more: the column the sweeps are joined on "
-        f"(default {JOIN_COLUMNS[0]})",
+        help="with --table and two CSVs or more: the columns the sweeps are joined on, "
+        f"one block each in the order given (default {JOIN_COLUMNS[0]})",
     )
     target.add_argument("--device", default="auto", help="auto | cuda | cpu")
     target.add_argument("--dtype", default="auto", help="auto | bfloat16 | float16 | float32")

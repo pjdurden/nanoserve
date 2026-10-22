@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" xml:space="preserve" viewBox="0 0 1200 560" font-family="Inter, Segoe UI, system-ui, sans-serif">
+  <rect width="1200" height="560" fill="#ffffff"/>
+  <text x="50" y="46" font-size="24" font-weight="700" fill="#1e1b4b">Every column in one run</text>
+  <text x="50" y="72" font-size="14.5" fill="#64748b">Day 88's --join picked one column, so the median, the tail and the split read took three</text>
+  <text x="50" y="92" font-size="14.5" fill="#64748b">runs and printed every sweep table three times. Now --join takes the columns together.</text>
+
+  <text x="50" y="132" font-size="13.5" font-weight="700" fill="#334155">checked, all of it, before the first line prints</text>
+  <rect x="50" y="144" width="530" height="176" rx="10" fill="#eef2ff" stroke="#a5b4fc" stroke-width="1.5"/>
+  <g font-size="12" font-family="ui-monospace, monospace">
+    <text x="70" y="174" fill="#1e1b4b">for column in --join:</text>
+    <text x="90" y="194" fill="#1e1b4b">on the list?</text>
+    <text x="300" y="194" fill="#64748b">argparse, exit 2</text>
+    <text x="90" y="214" fill="#1e1b4b">named once?</text>
+    <text x="300" y="214" fill="#64748b">like a path given twice</text>
+    <text x="90" y="234" fill="#1e1b4b">in every sweep?</text>
+    <text x="300" y="234" fill="#64748b">refused by path</text>
+  </g>
+  <g font-size="12.5" fill="#3730a3">
+    <text x="70" y="268">one name is Day 88's output, down to the line, and</text>
+    <text x="70" y="286">reprint_sweeps(join="itl_p99_speedup") still takes a string,</text>
+    <text x="70" y="304">so a notebook written yesterday is unchanged</text>
+  </g>
+
+  <text x="50" y="360" font-size="13.5" font-weight="700" fill="#334155">refused before anything prints</text>
+  <rect x="50" y="372" width="530" height="142" rx="10" fill="#fef2f2" stroke="#fca5a5" stroke-width="1.5"/>
+  <g font-size="12.5" fill="#7f1d1d">
+    <text x="70" y="400" font-weight="700">--join itl_p99_speedup itl_p50_speedup itl_p99_speedup</text>
+    <text x="70" y="418">its block would print twice and say nothing new</text>
+    <text x="70" y="444" font-weight="700">--join itl_p50_speedup split_itl_p50_speedup</text>
+    <text x="70" y="462">with one two-arm sweep: not one block and then an error,</text>
+    <text x="70" y="480">an empty stdout and a sentence naming the path</text>
+  </g>
+
+  <text x="620" y="132" font-size="13.5" font-weight="700" fill="#334155">--join itl_p50_speedup itl_p99_speedup</text>
+  <rect x="620" y="144" width="530" height="370" rx="10" fill="#f0fdf4" stroke="#86efac" stroke-width="1.5"/>
+  <g font-size="11.5" font-family="ui-monospace, monospace">
+    <text x="640" y="170" fill="#94a3b8">d74.csv: ... d79.csv: ...   (tables, once)</text>
+    <text x="640" y="200" fill="#1e1b4b">itl_p50_speedup, joined by load:</text>
+    <text x="640" y="218" fill="#475569">      load  sweep 1  sweep 2</text>
+    <text x="640" y="232" fill="#94a3b8">----------------------------</text>
+    <text x="640" y="248" fill="#15803d">     1 rps    1.25x    1.50x</text>
+    <text x="640" y="264" fill="#b91c1c">     4 rps    rerun    1.10x</text>
+    <text x="640" y="280" fill="#475569">sweep 1: d74.csv</text>
+    <text x="640" y="296" fill="#475569">sweep 2: d79.csv</text>
+    <text x="640" y="326" fill="#1e1b4b">itl_p99_speedup, joined by load:</text>
+    <text x="640" y="344" fill="#475569">      load  sweep 1  sweep 2</text>
+    <text x="640" y="358" fill="#94a3b8">----------------------------</text>
+    <text x="640" y="374" fill="#15803d">     1 rps    2.00x    3.25x</text>
+    <text x="640" y="390" fill="#b91c1c">     4 rps    rerun    1.40x</text>
+    <text x="640" y="406" fill="#475569">sweep 1: d74.csv</text>
+    <text x="640" y="422" fill="#475569">sweep 2: d79.csv</text>
+  </g>
+  <rect x="640" y="440" width="490" height="62" rx="6" fill="#ffffff" stroke="#16a34a" stroke-width="1.5"/>
+  <g font-size="12.5" fill="#166534">
+    <text x="654" y="464" font-weight="700">one block per column, in the order given</text>
+    <text x="654" y="484">each byte for byte the block a one-column run prints</text>
+  </g>
+</svg>
