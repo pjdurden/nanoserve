@@ -12,6 +12,8 @@ The rule of the build is **correctness before speed**. Every numerical piece is 
 
 ## Status
 
+**The daily build has wrapped up, and nanoserve is now open for contributions** (see [Contributing](#contributing) below). The notes in this section are kept as the build history.
+
 **Day 56 of 100.** The v1 engine is feature-complete: a request arrives over HTTP, the scheduler admits it into a live batch, the model runs one forward pass over a paged KV cache through a hand-written Triton kernel, and tokens stream back over SSE. Days 46 onward are the measurement and optimization pass.
 
 Every numerical piece is checked against HuggingFace before anything is optimized. **1375 tests green.**
@@ -117,6 +119,12 @@ src/nanoserve/
 ## Target hardware
 
 One small GPU (a single 4090 or A10 is plenty for a 1B model). Logic is developed against the HuggingFace reference on CPU; performance numbers are taken on the GPU.
+
+## Contributing
+
+I would love outside contributions. Issues, pull requests, benchmarks, and bug reports are all welcome, whether it is a fix, a new measurement on your own GPU, a clearer explanation in the docs, or a question about why something works the way it does.
+
+To get started, follow the [Quickstart](#quickstart): set up the venv, install with `pip install -e ".[dev]"`, and run `pytest`. The pure-math tests need no GPU and no weights. If your change touches the model math, download the weights as described there so the HuggingFace-comparison tests run too. The project rule still applies: correctness before speed, so a change should come with a test that pins it against a reference.
 
 ## License
 
