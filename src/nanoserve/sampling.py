@@ -53,6 +53,7 @@ coming home one at a time. See `nanoserve.output` for what that is worth.
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 
@@ -61,15 +62,24 @@ import torch
 # The logit value that means "masked": softmax sends it to exactly 0 probability.
 _FILTER = float("-inf")
 
+# The coldest a draw is allowed to get. Below this the divide overflows float32, the
+# softmax is `nan`, and `multinomial` raises on the loop thread, where the exception
+# belongs to every caller in the batch. At 0.01 a logit gap of 1 is already a factor of
+# e^100, so the draw is the argmax either way. vLLM clamps at the same number.
+MIN_TEMPERATURE = 0.01
+
+# What `torch.Generator.manual_seed` accepts, from its documentation.
+_SEED_RANGE = (-(2**63), 2**64 - 1)
+
 
 def apply_temperature(logits: torch.Tensor, temperature: float) -> torch.Tensor:
     """Scale logits by 1/temperature. `< 1` sharpens, `> 1` flattens.
 
-    A plain divide, matching HF's `TemperatureLogitsWarper`. `temperature == 0`
-    is the greedy limit and is handled in `sample` (dividing by zero is not), so
-    callers of this function should pass a positive temperature.
+    A plain divide, matching HF's `TemperatureLogitsWarper` above `MIN_TEMPERATURE`
+    and clamped below it. `temperature == 0` is the greedy limit and is handled in
+    `sample`, so callers of this function should pass a positive temperature.
     """
-    return logits / temperature
+    return logits / max(temperature, MIN_TEMPERATURE)
 
 
 def top_k_filter(logits: torch.Tensor, k: int) -> torch.Tensor:
@@ -171,12 +181,16 @@ class SamplingParams:
     seed: int | None = None
 
     def __post_init__(self) -> None:
-        if self.temperature < 0.0:
-            raise ValueError(f"temperature must be >= 0, got {self.temperature}")
+        # `nan < 0` is False, so finiteness is its own question. JSON can carry both:
+        # Python's parser accepts a bare `NaN`, and `1e999` is a legal number.
+        if not math.isfinite(self.temperature) or self.temperature < 0.0:
+            raise ValueError(f"temperature must be finite and >= 0, got {self.temperature}")
         if self.top_k < 0:
             raise ValueError(f"top_k must be >= 0 (0 means off), got {self.top_k}")
         if not 0.0 < self.top_p <= 1.0:
             raise ValueError(f"top_p must be in (0, 1], got {self.top_p}")
+        if self.seed is not None and not _SEED_RANGE[0] <= self.seed <= _SEED_RANGE[1]:
+            raise ValueError(f"seed must fit in 64 bits, got {self.seed}")
 
     @property
     def is_greedy(self) -> bool:
@@ -245,9 +259,11 @@ class BatchedSampler:
         makes a whole run repeatable when the batch composition is also repeatable,
         which is what the benchmarks want and what a live server never has.
         """
-        self._shared = torch.Generator()
-        if seed is not None:
-            self._shared.manual_seed(seed)
+        self._seed = seed
+        # Built on the first draw, like the per-request ones, because `multinomial`
+        # refuses a generator that is not on the device of its probabilities and the
+        # logits are the first thing here that knows which device that is.
+        self._shared: torch.Generator | None = None
         self._generators: dict[str, torch.Generator] = {}
 
     @property
@@ -259,8 +275,10 @@ class BatchedSampler:
         """Drop a finished request's generator. A no-op for one that never had any."""
         self._generators.pop(request_id, None)
 
-    def _generator_for(self, request_id: str, params: SamplingParams) -> torch.Generator:
-        """This request's generator, created on its first draw and kept after it.
+    def _generator_for(
+        self, request_id: str, params: SamplingParams, device: torch.device
+    ) -> torch.Generator:
+        """This request's generator on `device`, created on its first draw and kept after it.
 
         Created here rather than at admission because a greedy request never needs
         one, and because this is the only place that knows a draw is about to
@@ -268,14 +286,17 @@ class BatchedSampler:
         the same token from the same distribution every step.
         """
         if params.seed is None:
+            if self._shared is None:
+                self._shared = torch.Generator(device=device)
+                if self._seed is not None:
+                    self._shared.manual_seed(self._seed)
             return self._shared
         generator = self._generators.get(request_id)
         if generator is None:
-            generator = torch.Generator()
+            generator = torch.Generator(device=device)
             generator.manual_seed(params.seed)
             self._generators[request_id] = generator
         return generator
-
 
     def sample_batch(
         self,
@@ -373,7 +394,7 @@ class BatchedSampler:
         for (top_k, top_p), members in groups.items():
             block = logits[members]
             temperatures = torch.tensor(
-                [rows[i][1].temperature for i in members],
+                [max(rows[i][1].temperature, MIN_TEMPERATURE) for i in members],
                 dtype=block.dtype,
                 device=block.device,
             ).unsqueeze(1)
@@ -386,7 +407,7 @@ class BatchedSampler:
                     torch.multinomial(
                         probs[offset],
                         num_samples=1,
-                        generator=self._generator_for(*rows[i]),
+                        generator=self._generator_for(*rows[i], device),
                     )
                     for offset, i in enumerate(members)
                 ]

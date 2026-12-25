@@ -601,6 +601,18 @@ class Scheduler:
         target = request.num_tokens + self.lookahead
         return self.allocator.blocks_for_length(target) - len(request.block_ids)
 
+    def will_preempt(self) -> bool:
+        """Whether the next `schedule` has to evict somebody. Changes nothing.
+
+        The same sum `_grow_running` spends one request at a time: what the running
+        rows still need, against what is free once the finished ones are reaped. A
+        deferring engine asks first, because an evicted request's text has to be
+        complete before its K/V goes away. See `Engine.step`.
+        """
+        need = sum(self.blocks_needed_for(r) for r in self.running if not r.is_finished)
+        reaped = sum(len(r.block_ids) for r in self.running if r.is_finished)
+        return need > self.allocator.num_free + reaped
+
     def schedule(self) -> SchedulerOutput:
         """Reap, grow (preempting if the pool is dry), compact, admit, hand back."""
         finished = self._release_finished()

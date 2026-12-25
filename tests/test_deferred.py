@@ -450,18 +450,20 @@ class TestEngineEquivalence:
 
     def test_deferral_survives_preemption(self):
         # A pool too small for three requests, so somebody is evicted and comes back
-        # over prompt-plus-generated. Its held token is abandoned rather than
-        # overshot, and the recompute samples it again.
+        # over prompt-plus-generated. The engine brings the held tokens
+        # home first, which can finish a request and make the eviction unnecessary, so
+        # the budget is long enough that one still happens.
         model = _model()
         prompts = [[1, 2, 3, 4], [5, 6, 7, 8], [9, 10, 11, 12]]
         plain = _engine(model, num_blocks=6, block_size=4, max_batch_size=3)
         deferred = _engine(
             model, defer_window=2, num_blocks=6, block_size=4, max_batch_size=3
         )
-        assert deferred.generate(prompts, max_new_tokens=5) == plain.generate(
-            prompts, max_new_tokens=5
+        assert deferred.generate(prompts, max_new_tokens=8) == plain.generate(
+            prompts, max_new_tokens=8
         )
         assert deferred.scheduler.num_preemptions > 0
+        assert deferred.output.abandoned_tokens == 0
 
     def test_the_finish_reasons_are_the_same(self):
         model = _model()

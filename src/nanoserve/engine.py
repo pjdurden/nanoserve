@@ -84,6 +84,7 @@ from .profiler import NULL_RECORDER
 from .reads import DEFAULT_BLOCK
 from .sampling import BatchedSampler, SamplingParams
 from .scheduler import Request, Scheduler, SchedulerOutput
+from .slots import SlotTableFull
 from .warmup import warm_decode, warm_shapes
 
 
@@ -367,7 +368,20 @@ class Engine:
     # --- what the caller does -------------------------------------------------
 
     def add_request(self, request: Request) -> Request:
-        """Queue a request. It reserves nothing until a `step` admits it."""
+        """Queue a request. It reserves nothing until a `step` admits it.
+
+        The scheduler's own door refuses what the pool cannot hold. This one refuses
+        what a cache *row* cannot: a pool sized for a whole batch has room for one
+        request several times longer than `max_model_len`, and that request would
+        run off the end of the slot table inside a forward it shares with others.
+        """
+        longest = request.worst_case_tokens + self.scheduler.lookahead
+        pool = self.allocator.num_blocks * self.allocator.block_size
+        if self.cache.max_model_len < longest <= pool:
+            raise SlotTableFull(
+                f"request {request.request_id!r} can reach {longest} tokens and this "
+                f"engine serves at most {self.cache.max_model_len} per request"
+            )
         self.scheduler.add_request(request)
         return request
 
@@ -428,6 +442,13 @@ class Engine:
         prefill) is a real optimisation and a later one.
         """
         with self.recorder.step() as timing:
+            if self.defer_window and self.scheduler.will_preempt():
+                # Bring every held token home before anybody loses their K/V. A token
+                # still on the device when its request is evicted would be thrown away
+                # and drawn again, and a seeded generator that has already advanced
+                # does not draw the same one twice.
+                with timing.phase("settle", syncs=True):
+                    self.flush()
             with timing.phase("schedule"):
                 out = self.scheduler.schedule()
                 # Whatever the schedule just reaped is done drawing: finished, or

@@ -103,7 +103,16 @@ class IncrementalDetokenizer:
         # new" and never grows without bound.
         self._read_offset = len(self.token_ids)
         self._prefix_offset = max(self._read_offset - context_tokens, 0)
+        # Context that ends mid-character is worse than none. The generation's first
+        # bytes would complete the prompt's character, and the diff below would lose
+        # them; the unary answer decodes the output alone and shows them.
+        if self._held_back(self.token_ids[self._prefix_offset :]):
+            self._prefix_offset = self._read_offset
         self._text_parts: list[str] = []
+
+    def _held_back(self, token_ids: Sequence[int]) -> bool:
+        """Whether this run of ids stops partway through a character."""
+        return self.tokenizer.decode(token_ids).endswith(REPLACEMENT)
 
     @property
     def text(self) -> str:

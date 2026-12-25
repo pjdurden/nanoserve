@@ -75,8 +75,9 @@ correctness requirement and not a nicety: on a byte-level tokenizer the naive
 version prints replacement characters where the unary endpoint prints emoji.
 
 Not here yet, on purpose: `/v1/chat/completions` and its template, `logprobs`,
-`stop` strings, multiple prompts per request, and any authentication at all. This is a localhost server for a single-GPU engine, and pretending otherwise
-would be its own kind of lie.
+`stop` strings, multiple prompts per request, and any authentication at all. The
+parameters among those are refused by name rather than ignored. This is a localhost
+server for a single-GPU engine, and pretending otherwise would be its own kind of lie.
 """
 
 from __future__ import annotations
@@ -92,13 +93,14 @@ from typing import Any, Protocol
 from fastapi import FastAPI, HTTPException, Response
 from fastapi import Request as HTTPRequest  # not `scheduler.Request`, which is the engine's
 from fastapi.responses import StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from .cache import KVCacheExhausted
 from .detokenizer import IncrementalDetokenizer
 from .sampling import SamplingParams
 from .scheduler import Request
 from .serving import AsyncEngine, EngineStopped, StreamUpdate
+from .slots import SlotTableFull
 
 
 class Tokenizer(Protocol):
@@ -114,6 +116,27 @@ class Tokenizer(Protocol):
 # non-standard: it puts "this caller left" in the access log without claiming a
 # success or blaming the server.
 CLIENT_CLOSED_REQUEST = 499
+
+# Refusals the engine makes at admission that are the caller's to fix: more tokens than
+# the pool can hold, or more than one row can.
+TOO_LARGE = (KVCacheExhausted, SlotTableFull)
+
+# Parameters of the OpenAI schema this server does not implement, each with the values
+# that ask for nothing. A client library that spells out its defaults is served; one
+# that really wants the feature is refused.
+NEUTRAL = {
+    "best_of": (1,),
+    "echo": (False,),
+    "frequency_penalty": (0,),
+    "logit_bias": ({},),
+    "presence_penalty": (0,),
+    "stop": ("", []),
+    "suffix": ("",),
+}
+
+# Accepted and unused, because neither changes the answer: a label for the caller's own
+# end user, and a request for the usage block that the last chunk carries regardless.
+NO_EFFECT = ("user", "stream_options")
 
 
 class ClientGone(Exception):
@@ -184,10 +207,12 @@ async def run_until_client_leaves(work: Awaitable, receive) -> Any:
 class CompletionRequest(BaseModel):
     """The subset of OpenAI's /v1/completions body this engine can mean.
 
-    Fields that are declared but unimplemented are here so they can be *refused*
-    by name. Leaving them undeclared would let them through as ignored extras,
-    which is the failure this file exists to avoid.
+    `extra="allow"` keeps what this class does not declare instead of dropping it, so
+    `_check` can refuse it by name. Pydantic's default is to discard an unknown field
+    silently, and a discarded `stop` is a 200 with text the caller asked not to get.
     """
+
+    model_config = ConfigDict(extra="allow")
 
     model: str
     prompt: str | list[int]
@@ -254,7 +279,9 @@ class CompletionChunk(BaseModel):
 
     Every chunk in a stream repeats the id, so a client multiplexing several
     streams over one log can tell them apart, and `usage` rides only on the last
-    one, which is what OpenAI's `stream_options={"include_usage": true}` gets you.
+    one. OpenAI sends it only for `stream_options={"include_usage": true}`, and in an
+    extra chunk whose `choices` is empty; here it is always sent, on the chunk that
+    carries the finish reason.
     """
 
     id: str
@@ -328,6 +355,10 @@ def create_app(
             )
         if body.n != 1:
             raise HTTPException(status_code=400, detail="n must be 1")
+        for name, value in body.model_extra.items():
+            if value is None or name in NO_EFFECT or value in NEUTRAL.get(name, ()):
+                continue
+            raise HTTPException(status_code=400, detail=f"{name} is not supported")
 
     def _sampling(body: CompletionRequest) -> SamplingParams:
         """The request's sampling parameters, or a 400 naming the one that is wrong.
@@ -379,7 +410,7 @@ def create_app(
         sampling = _sampling(body)
         prompt_ids = _prompt_ids(body.prompt)
         if body.stream:
-            return await _stream_completion(body, prompt_ids, sampling)
+            return await _stream_completion(body, prompt_ids, sampling, http_request.receive)
         try:
             request = await run_until_client_leaves(
                 serving.generate(
@@ -392,7 +423,7 @@ def create_app(
             )
         except ClientGone:
             return Response(status_code=CLIENT_CLOSED_REQUEST)
-        except KVCacheExhausted as exc:
+        except TOO_LARGE as exc:
             # The caller asked for more than the pool can ever hold. Their error,
             # decided inside a loop that a dozen other requests are sharing.
             raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -401,7 +432,7 @@ def create_app(
         return _as_response(request, model_name, tokenizer, eos_token_id)
 
     async def _stream_completion(
-        body: CompletionRequest, prompt_ids: list[int], sampling: SamplingParams
+        body: CompletionRequest, prompt_ids: list[int], sampling: SamplingParams, receive
     ) -> Response:
         """Turn one bridge stream into an SSE body, after choosing the status code.
 
@@ -415,6 +446,10 @@ def create_app(
 
         It costs nothing in latency. The first update *is* the first token, so the
         headers leave at the instant the caller had something to read anyway.
+
+        Starlette watches for a disconnect only once a response exists, so until then
+        this has to, exactly as the unary path does. The wait for a first token is the
+        whole queue on a busy server, which is when callers give up.
         """
         stream = serving.stream(
             prompt_ids,
@@ -424,8 +459,10 @@ def create_app(
         )
         updates = stream.__aiter__()
         try:
-            first = await updates.__anext__()
-        except KVCacheExhausted as exc:
+            first = await run_until_client_leaves(updates.__anext__(), receive)
+        except ClientGone:
+            return Response(status_code=CLIENT_CLOSED_REQUEST)
+        except TOO_LARGE as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except EngineStopped as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from exc
@@ -502,8 +539,14 @@ def create_app(
         yield "data: [DONE]\n\n"
 
     @app.get("/health")
-    async def health() -> dict:
-        """Liveness plus what the loop is doing, which is what you want at 3am."""
+    async def health(response: Response) -> dict:
+        """Liveness plus what the loop is doing, which is what you want at 3am.
+
+        A 503 once the loop has died, because every completion is one too by then and a
+        probe reads the status code, not the body.
+        """
+        if not serving.running:
+            response.status_code = 503
         return health_payload(model_name, info, serving.stats())
 
     return app
@@ -532,7 +575,8 @@ def health_payload(model_name: str, info: dict, stats: dict) -> dict:
     "switched on and broken"; an engine wired by hand and served by an app nobody
     launched has counters and no boot decision, and its counters still arrive.
     """
-    payload = {"status": "ok", "model": model_name, **info, **stats}
+    status = "ok" if stats.get("loop_running", True) else "stopped"
+    payload = {"status": status, "model": model_name, **info, **stats}
     boot = info.get("cuda_graphs")
     live = stats.get("cuda_graphs")
     if boot is not None and live is not None:

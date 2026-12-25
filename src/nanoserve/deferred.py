@@ -232,10 +232,9 @@ class DeferredOutputProcessor(OutputProcessor):
                            price of the window, and the thing `waste_fraction`
                            sees.
       `abandoned_tokens`   the request went back to the waiting queue in between.
-                           Not overshoot: that token was really wanted and the
-                           recompute will sample it again. Charging it to the
-                           window would blame deferral for a cost preemption
-                           already had.
+                           Not overshoot: that token was really wanted. The engine
+                           flushes before it preempts, so this stays at zero there,
+                           and it is counted so that a regression is visible.
 
     `deferred_tokens` is the total that went in, and `check_tokens_conserved` is
     the identity that says none of them went anywhere else.

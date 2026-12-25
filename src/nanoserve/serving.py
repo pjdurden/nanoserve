@@ -275,6 +275,11 @@ class AsyncEngine:
         if task is not None:
             await task
         self.parked = False
+        # The engine outlives this loop. Without the abort, a later `start` would go on
+        # generating for callers who have already been told the server stopped.
+        for request_id, waiter in self._live.items():
+            if waiter.admitted and not waiter.request.is_finished:
+                self.engine.abort(request_id)
         self._fail_all(EngineStopped("the engine loop has stopped"))
 
     async def __aenter__(self) -> AsyncEngine:
@@ -352,7 +357,7 @@ class AsyncEngine:
         set of rules, because a streaming caller is not owed weaker ones.
         """
         if self.failure is not None:
-            raise self.failure
+            raise EngineStopped(f"the engine loop died: {self.failure}") from self.failure
         if self._task is None or self._closing:
             raise EngineStopped("the engine loop is not running")
         request_id = self._new_id() if request_id is None else request_id
