@@ -97,6 +97,17 @@ def test_a_request_of_exactly_max_model_len_is_served():
         engine.generate([[1, 2, 3]], max_new_tokens=14)
 
 
+@pytest.mark.parametrize("window, longest", [(1, 16), (2, 15), (4, 13)])
+def test_a_deferral_window_refuses_only_what_would_overrun_the_row(window, longest):
+    engine = Engine.build(
+        _model(), num_blocks=64, block_size=4, max_batch_size=1, max_model_len=16,
+        defer_window=window,
+    )
+    assert len(engine.generate([[1, 2, 3]], max_new_tokens=longest - 3)[0]) == longest
+    with pytest.raises(SlotTableFull, match=f"at most {longest} per"):
+        engine.generate([[1, 2, 3]], max_new_tokens=longest - 2)
+
+
 @pytest.mark.parametrize(
     "field, value",
     [("stop", "a"), ("stop", ["a", "b"]), ("logprobs", 0), ("echo", True), ("best_of", 2),
@@ -138,6 +149,25 @@ def test_a_dead_loop_is_a_503_and_an_unhealthy_health_check():
     assert "boom" in answer.json()["detail"]
     assert health.status_code == 503
     assert health.json()["status"] == "stopped"
+
+
+@pytest.mark.parametrize("stream", [False, True])
+@pytest.mark.parametrize("error", [RuntimeError("boom"), SlotTableFull("boom")])
+def test_the_callers_in_flight_when_the_loop_dies_get_the_503_too(error, stream):
+    async def scenario():
+        engine = _engine()
+
+        def explode():
+            raise error
+
+        engine.step = explode
+        serving, app = await _serving(engine)
+        async with serving, _client(app) as client:
+            return await client.post("/v1/completions", json=_body(stream=stream))
+
+    answer = run(scenario())
+    assert answer.status_code == 503
+    assert "boom" in answer.json()["detail"]
 
 
 # --- a caller who leaves --------------------------------------------------------

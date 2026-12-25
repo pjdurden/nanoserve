@@ -381,6 +381,22 @@ def create_app(
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    def _refusal(exc: Exception) -> Exception:
+        """The status code for a request that ended in `exc`, or `exc` itself.
+
+        The loop's own death is checked first. Everybody in flight is handed the same
+        exception, and whatever its type, it is not something they asked for.
+        """
+        if exc is serving.failure:
+            return HTTPException(status_code=503, detail=f"the engine loop died: {exc}")
+        if isinstance(exc, TOO_LARGE):
+            # More than the pool, or a row, can ever hold. This caller's error, decided
+            # inside a loop that a dozen other requests are sharing.
+            return HTTPException(status_code=400, detail=str(exc))
+        if isinstance(exc, EngineStopped):
+            return HTTPException(status_code=503, detail=str(exc))
+        return exc
+
     @app.post("/v1/completions", response_model=CompletionResponse)
     async def completions(body: CompletionRequest, http_request: HTTPRequest) -> Any:
         """One request, one answer, delivered when *this* request finishes.
@@ -423,12 +439,8 @@ def create_app(
             )
         except ClientGone:
             return Response(status_code=CLIENT_CLOSED_REQUEST)
-        except TOO_LARGE as exc:
-            # The caller asked for more than the pool can ever hold. Their error,
-            # decided inside a loop that a dozen other requests are sharing.
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except EngineStopped as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise _refusal(exc) from exc
         return _as_response(request, model_name, tokenizer, eos_token_id)
 
     async def _stream_completion(
@@ -462,10 +474,8 @@ def create_app(
             first = await run_until_client_leaves(updates.__anext__(), receive)
         except ClientGone:
             return Response(status_code=CLIENT_CLOSED_REQUEST)
-        except TOO_LARGE as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except EngineStopped as exc:
-            raise HTTPException(status_code=503, detail=str(exc)) from exc
+        except Exception as exc:
+            raise _refusal(exc) from exc
         return StreamingResponse(
             _frames(first, updates, prompt_ids),
             media_type="text/event-stream",

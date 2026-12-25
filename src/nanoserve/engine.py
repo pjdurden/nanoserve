@@ -375,12 +375,16 @@ class Engine:
         request several times longer than `max_model_len`, and that request would
         run off the end of the slot table inside a forward it shares with others.
         """
-        longest = request.worst_case_tokens + self.scheduler.lookahead
+        # The last token of a budget is never fed back, so a deferral window of 1 costs
+        # nothing here and a longer one costs the forwards it runs past the end.
+        spare = max(self.scheduler.lookahead - 1, 0)
         pool = self.allocator.num_blocks * self.allocator.block_size
-        if self.cache.max_model_len < longest <= pool:
+        fits_pool = request.worst_case_tokens + self.scheduler.lookahead <= pool
+        if fits_pool and request.worst_case_tokens + spare > self.cache.max_model_len:
             raise SlotTableFull(
-                f"request {request.request_id!r} can reach {longest} tokens and this "
-                f"engine serves at most {self.cache.max_model_len} per request"
+                f"request {request.request_id!r} can reach {request.worst_case_tokens} "
+                f"tokens and this engine serves at most "
+                f"{self.cache.max_model_len - spare} per request"
             )
         self.scheduler.add_request(request)
         return request
