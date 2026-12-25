@@ -6,6 +6,7 @@ nav_exclude: true
 # nanoserve docs
 
 - [ARCHITECTURE.md](ARCHITECTURE.md) — what gets built and how the pieces fit, with diagrams.
+- [ONE_REQUEST.md](ONE_REQUEST.md) — one completion followed from the socket to the last token, with a trace you can run. Start here to read the code.
 - [PLAN.md](PLAN.md) — the 100-day weekly plan.
 - [daily/](daily/) — one short doc per day: what was added, why, what was learned. Start from [daily/TEMPLATE.md](daily/TEMPLATE.md).
 - [diagrams/](diagrams/) — SVG diagrams, sized 1200x675 (16:9) for LinkedIn.

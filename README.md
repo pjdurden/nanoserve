@@ -78,6 +78,8 @@ The test that matters is not "do the names match." It is "did the right bytes la
 
 A request comes in over HTTP, the scheduler decides which requests run this step, the model does one forward pass for the whole batch reading and writing a paged KV cache, a sampler picks the next token per sequence, and finished or streamed tokens go back out. That loop is the engine. The diagram at the top of this README traces it end to end.
 
+**New to the code? Read [docs/ONE_REQUEST.md](docs/ONE_REQUEST.md) first.** It follows one completion from the socket to its last token, and `python trace_request.py` prints the same trace with no GPU and no weights.
+
 Full write-up with diagrams: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ### The two ideas that make it an engine
@@ -113,6 +115,8 @@ src/nanoserve/
   sampling.py      greedy, temperature, top-k, top-p
   scheduler.py     waiting/running queues, continuous batching
   engine.py        ties model + cache + scheduler together
+  serving.py       async loop between HTTP handlers and the engine
+  detokenizer.py   token ids to text, one token at a time
   server.py        FastAPI, OpenAI-compatible endpoint
 ```
 

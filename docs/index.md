@@ -14,6 +14,7 @@ Production inference engines like vLLM and SGLang are 100k+ lines. The ideas tha
 ## Documentation
 
 - [Architecture](ARCHITECTURE.md) — what gets built, how the pieces fit, and the two ideas (paged KV cache, continuous batching) that make it an engine. With diagrams.
+- [One request, end to end](ONE_REQUEST.md) — one completion followed from the socket to the last token, with a trace you can run.
 - [The 100-day plan](PLAN.md) — the weekly build agenda, the done line, and what is deliberately out of scope.
 - [Daily build log](daily/) — one short doc per day: what was added, why, and what was learned.
 

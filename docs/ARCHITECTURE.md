@@ -9,7 +9,7 @@ What gets built, how the pieces fit, and the order they arrive in. Diagrams rend
 
 ## The one-sentence version
 
-A request comes in over HTTP, the scheduler decides which requests run this step, the model does one forward pass for the whole batch reading and writing a paged KV cache, a sampler picks the next token for each sequence, and finished or streamed tokens go back out. That loop is the engine.
+A request comes in over HTTP, the scheduler decides which requests run this step, the model does one forward pass for the whole batch reading and writing a paged KV cache, a sampler picks the next token for each sequence, and finished or streamed tokens go back out. That loop is the engine. [ONE_REQUEST.md](ONE_REQUEST.md) follows one request through it, function by function.
 
 ## The life of a request
 
@@ -40,6 +40,8 @@ flowchart LR
 | `kernels/paged_attention.py` | the Triton kernel that reads KV through the block table | Week 6 |
 | `scheduler.py` | static then continuous batching, preemption | Weeks 7-9 |
 | `engine.py` | the run loop tying model + cache + scheduler together | Weeks 5-9 |
+| `serving.py` | the async loop: inbox in, one future or token queue per caller out | Weeks 10-11 |
+| `detokenizer.py` | token ids to text, without splitting a character | Week 11 |
 | `server.py` | OpenAI-compatible HTTP endpoint, SSE streaming | Weeks 10-11 |
 
 ## The two ideas that matter
